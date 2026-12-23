@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fiche de soins RP</title>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@400;600&family=Dancing+Script&family=IM+Fell+English+SC&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#1f2b27;color:#e8e4d6;font:17px/1.4 'EB Garamond',Georgia,serif}
+main{display:flex;flex-wrap:wrap;gap:28px;padding:22px;max-width:1150px;margin:auto}
+section{flex:1 1 340px;min-width:0}
+h1,h2{font-family:'IM Fell English SC',Georgia,serif;font-weight:400;margin:0 0 8px}
+h2{font-size:20px;margin-top:18px;color:#d9b96e}
+button{font:inherit;cursor:pointer;background:none;color:inherit;border:1px solid #5c7268;border-radius:4px;padding:3px 10px;margin:0 4px 6px 0}
+button[aria-pressed=true]{background:#d9b96e;border-color:#d9b96e;color:#1f2b27}
+input{box-sizing:border-box;width:100%;font:inherit;padding:6px 8px;border:1px solid #5c7268;border-radius:4px;background:#17201d;color:inherit}
+img{width:100%;display:block;border-radius:6px}
+.act{margin-top:12px}.act button{border-color:#d9b96e;padding:8px 16px}
+</style></head><body><main>
+<section><h1>Fiche de soins</h1>
+<div>Clique sur les mots pour les ajouter ou les retirer. Pour ajouter les tiens, écris dans la case (sépare avec « ; »).</div>
+<button id="m0" aria-pressed="true">Fiche de soins</button><button id="m1" aria-pressed="false">Don du sang</button>
+<h2>Personne et docteur</h2>
+<input id="pat" placeholder="Nom et prénom de la personne"><input id="med" placeholder="Nom du docteur" style="margin-top:6px"><input id="sig" placeholder="Signature (le nom du docteur si vide)" style="margin-top:6px">
+<h2>Date et heure</h2><input id="date" type="date"><input id="heure" type="time" style="margin-top:6px">
+<div id="form"></div></section>
+<section><img id="out" alt="Aperçu de la fiche">
+<div class="act"><button id="copy">Copier l’image</button><button id="dl">Télécharger en PNG</button><div id="msg" role="status"></div></div></section>
+</main><canvas id="c" hidden></canvas>
+<script>
+// [titre, choix, nombre de choix cochés au départ (les premiers)]
+const S=[
+["Symptômes ou blessures observés",["Chute à cheval, l’arrière de la tête a heurté un caillou","Bosse à l’arrière du crâne, sans plaie apparente","Maux de tête","Vertiges","Nausées","Perte de connaissance","Coupure","Entorse","Brûlure","Fièvre","Plaie par balle","Coup de sabot","Griffure"],2],
+["Localisation",["Arrière du crâne","Front","Tempe","Visage","Cou","Poitrine","Côtes","Ventre","Dos","Épaule gauche","Épaule droite","Bras gauche","Bras droit","Coude gauche","Coude droit","Avant-bras gauche","Avant-bras droit","Poignet gauche","Poignet droit","Main gauche","Main droite","Hanche gauche","Hanche droite","Cuisse gauche","Cuisse droite","Genou gauche","Genou droit","Jambe gauche","Jambe droite","Cheville gauche","Cheville droite","Pied gauche","Pied droit"],1],
+["Observations après vérification",["Absence de plaie ouverte","Début de bosse au point d’impact","Patient conscient et lucide","Saignement léger","Gonflement","Hématome","Fracture suspectée","Aucune fracture décelée","Plaie ouverte","Plaie par balle"],2],
+["Soins effectués",["Examen de la zone touchée","Application d’un baume cicatrisant","Pose d’un bandage de qualité","Nettoyage de la plaie","Retrait de tous les corps étrangers","Compresse froide","Pose d’une attelle","Tisane contre la douleur"],3],
+["Recommandations",["Repos pendant deux jours","Pas de cheval pour le moment","Revenir si les douleurs persistent","Surveiller le patient cette nuit","Changer le bandage demain","Bien s’hydrater"],2]];
+const $=id=>document.getElementById(id), sel=[], extra=[];
+S.forEach(([t,opts,n],i)=>{
+  sel[i]=new Set();
+  const h=document.createElement('h2');h.textContent=t;$('form').append(h);
+  opts.forEach(o=>{const b=document.createElement('button');b.textContent=o;b.setAttribute('aria-pressed',sel[i].has(o));
+    b.onclick=()=>{sel[i].has(o)?sel[i].delete(o):sel[i].add(o);b.setAttribute('aria-pressed',sel[i].has(o));draw()};$('form').append(b)});
+  const x=document.createElement('input');x.placeholder='Autre…';x.oninput=()=>{extra[i]=x.value;draw()};$('form').append(x);
+  if(t==='Soins effectués'){const q=document.createElement('input');q.id='sut';q.type='number';q.min=0;q.placeholder='Nombre de points de suture';q.style.marginTop='6px';q.oninput=()=>draw();$('form').append(q)}
+});
+let don=false;
+const now=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris',dateStyle:'short',timeStyle:'short'}).format(new Date()).split(' ');
+$('date').value='1904'+now[0].slice(4);$('heure').value=now[1];
+const c=$('c'),g=c.getContext('2d'),W=1000;
+const F=(s,title)=>s+"px "+(title?"'IM Fell English SC'":"'EB Garamond'")+",Georgia,serif";
+function wrap(text,max){const L=[''];for(let w of text.split(' ')){
+  const l=L[L.length-1],t=l?l+' '+w:w;
+  if(g.measureText(t).width<=max){L[L.length-1]=t;continue}
+  if(l)L.push('');
+  for(const ch of w){if(g.measureText(L[L.length-1]+ch).width>max)L.push('');L[L.length-1]+=ch}
+}return L}
+function paint(real){
+  const txt=(s,x,y,m=860)=>real&&g.fillText(s,x,y,m);
+  const line=y=>{if(real){g.fillRect(70,y,860,2);g.fillRect(70,y+5,860,1)}};
+  g.fillStyle='#27443a';g.textAlign='center';g.font=F(58,1);txt('Hôpital de Saint-Denis',500,120);
+  g.font=F(28);g.fillStyle='#6d5a3a';txt(don?'Certificat de don du sang':'Rapport de soins',500,162);line(188);
+  let y=240;g.textAlign='left';g.font=F(29);g.fillStyle='#2b2118';
+  for(const [lab,id] of [['Patient','pat']]){
+    const v=$(id).value.trim();if(!v)continue;
+    g.textAlign='center';g.font=F(28);g.fillStyle='#6d5a3a';txt(don&&id==='pat'?'Donneur':lab,500,y);y+=55;
+    g.font="600 "+F(54);g.fillStyle='#2b2118';for(const l of wrap(v,860)){txt(l,500,y);y+=58}y+=8;
+  }
+  g.textAlign='left';
+  if(don){
+    y+=30;g.font=F(35,1);g.fillStyle='#8a2f25';txt('Don effectué',70,y);y+=44;
+    g.font=F(29);g.fillStyle='#2b2118';
+    for(const it of ['Prélèvement de sang réalisé à l’hôpital.','Poches de sang obtenues : 3']){txt('❧',80,y);txt(it,125,y);y+=44}
+  }else S.forEach(([t],i)=>{
+    const items=[...sel[i],...(extra[i]||'').split(';').map(s=>s.trim()).filter(Boolean)];
+    const k=t==='Soins effectués'?parseInt($('sut').value,10):0;
+    if(k>0)items.push('Pose de '+k+(k>1?' points':' point')+' de suture');
+    if(!items.length)return;
+    y+=30;g.font=F(35,1);g.fillStyle='#8a2f25';for(const l of wrap(t,860)){txt(l,70,y);y+=40}
+    g.font=F(29);g.fillStyle='#2b2118';y+=4;
+    items.forEach(it=>{txt('❧',80,y);for(const l of wrap(it,800)){txt(l,125,y);y+=39}y+=5});
+  });
+  const d=$('date').value.split('-').reverse().join('/'),h=$('heure').value.replace(':','h');
+  y+=35;g.font=F(29);g.fillStyle='#2b2118';
+  if(d||h){txt([d&&'Le '+d,h&&'à '+h].filter(Boolean).join(' '),70,y);y+=50}
+  g.textAlign='right';
+  const doc=$('med').value.trim();
+  if(doc){g.font="600 "+F(36);for(const l of wrap('Docteur '+doc,860)){txt(l,930,y);y+=42}}
+  g.font=F(29);txt('Signature du docteur',930,y);y+=60;
+  const sg=$('sig').value.trim()||$('med').value.trim();
+  g.font="48px 'Dancing Script',cursive";g.fillStyle='#1d2f55';
+  if(sg)txt(sg,930,y,420);
+  if(real)g.fillRect(510,y+15,420,1);
+  y+=45;g.textAlign='left';
+  y+=15;g.fillStyle='#27443a';line(y);
+  return y+75;
+}
+function draw(){
+  c.width=W;const H=paint(false);c.height=H;
+  g.fillStyle='#e9dfc3';g.fillRect(0,0,W,H);
+  const v=g.createRadialGradient(500,H/2,200,500,H/2,Math.max(H,W)*.7);
+  v.addColorStop(0,'rgba(120,85,30,0)');v.addColorStop(1,'rgba(120,85,30,.35)');g.fillStyle=v;g.fillRect(0,0,W,H);
+  g.strokeStyle='#27443a';g.lineWidth=5;g.strokeRect(24,24,952,H-48);g.lineWidth=1;g.strokeRect(36,36,928,H-72);
+  paint(true);$('out').src=c.toDataURL();
+}
+$('copy').onclick=async()=>{try{
+  await navigator.clipboard.write([new ClipboardItem({'image/png':new Promise(r=>c.toBlob(r,'image/png'))})]);
+  $('msg').textContent='Image copiée. Colle-la dans Discord avec Ctrl+V.';
+}catch(e){$('msg').textContent='Copie bloquée ici : fais un clic droit (ou un appui long) sur la fiche, puis « Copier l’image ».'}};
+$('dl').onclick=()=>{const a=document.createElement('a');a.href=c.toDataURL();a.download=don?'don-du-sang.png':'fiche-de-soins.png';a.click()};
+for(const id of ['pat','med','sig','date','heure'])$(id).oninput=draw;
+for(const m of [0,1])$('m'+m).onclick=()=>{don=!!m;$('form').hidden=don;$('m0').setAttribute('aria-pressed',!don);$('m1').setAttribute('aria-pressed',don);draw()};
+draw();
+Promise.all([document.fonts.load(F(30)),document.fonts.load(F(30,1)),document.fonts.load("48px 'Dancing Script'")]).then(draw,draw);
+</script></body></html>
